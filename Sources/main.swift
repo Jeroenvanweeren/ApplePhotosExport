@@ -14,17 +14,24 @@ func printUsage() {
     Foto's die in geen enkel album staan komen in de hoofdmap. Onderbroken? Start
     hetzelfde commando opnieuw: wat klaar is wordt overgeslagen.
 
+    Standaard: geen Live Photo-video's, schone hoofdmap, metadata behouden en aangevuld,
+    16 nieuwe pogingen per bestand.
+
     Opties:
       -n, --dry-run             Alleen tonen wat er geëxporteerd zou worden
       -j, --jobs N              Aantal gelijktijdige downloads (standaard 4, max 16)
-          --include-videos      Ook gewone video's exporteren (Live Photo-video's nooit)
+          --include-videos      Ook gewone video's exporteren
+          --include-live-videos Ook de .mov-video van Live Photos exporteren (naast de foto)
+          --no-clean-root       Foto's die in albums staan óók in de hoofdmap zetten
           --include-shared      Ook gedeelde albums exporteren (map "Gedeelde albums")
           --include-hidden      Ook verborgen foto's exporteren
           --include-smart-albums  Slimme albums ook als map exporteren
           --no-photos-metadata  Titels/bijschriften/trefwoorden niet uit Foto's ophalen
           --no-metadata         Niets aan bestanden toevoegen (byte-voor-byte origineel)
+          --strip-metadata      Alle metadata uit foto's verwijderen (behalve oriëntatie
+                                en kleurprofiel; beeld blijft ongewijzigd)
           --sidecar             Toegevoegde metadata altijd in .xmp-bestand, nooit in de foto
-          --retries N           Pogingen per bestand (standaard 3)
+          --retries N           Nieuwe pogingen na een fout, 0 (uit) t/m 256 (standaard 16)
           --stall-timeout SEC   Download afbreken na zoveel seconden stilstand (standaard 600)
       -h, --help                Deze hulp
     """)
@@ -52,6 +59,9 @@ func parseOptions() -> Options {
             guard let n = Int(value(a)), (1...16).contains(n) else { fail("--jobs moet tussen 1 en 16 liggen") }
             o.jobs = n
         case "--include-videos": o.includeVideos = true
+        case "--include-live-videos": o.includeLiveVideos = true
+        case "--no-clean-root": o.cleanRoot = false
+        case "--strip-metadata": o.stripMetadata = true
         case "--include-shared": o.includeShared = true
         case "--include-hidden": o.includeHidden = true
         case "--include-smart-albums": o.includeSmartAlbums = true
@@ -59,7 +69,7 @@ func parseOptions() -> Options {
         case "--no-metadata": o.writeMetadata = false
         case "--sidecar": o.forceSidecar = true
         case "--retries":
-            guard let n = Int(value(a)), n >= 1 else { fail("--retries moet minstens 1 zijn") }
+            guard let n = Int(value(a)), (0...256).contains(n) else { fail("--retries moet tussen 0 en 256 liggen") }
             o.retries = n
         case "--stall-timeout":
             guard let n = Double(value(a)), n >= 30 else { fail("--stall-timeout moet minstens 30 zijn") }
@@ -73,6 +83,8 @@ func parseOptions() -> Options {
         i += 1
     }
     if o.destination == nil { fail("geen doelmap opgegeven") }
+    if o.stripMetadata && !o.writeMetadata { fail("--strip-metadata en --no-metadata gaan niet samen") }
+    if o.stripMetadata && o.forceSidecar { fail("--strip-metadata en --sidecar gaan niet samen") }
     return o
 }
 
@@ -95,6 +107,16 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--selftest-m
     print("outcome:", try! MetadataWriter.apply(to: copy, facts: f, forceSidecar: false))
     print("changes after (should be empty):", MetadataWriter.changes(for: copy, facts: f).isEmpty)
     print("output:", copy.path)
+    exit(0)
+}
+
+// Hidden developer check: photos-export --selftest-strip <image>
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--selftest-strip" {
+    let src = URL(fileURLWithPath: CommandLine.arguments[2])
+    let copy = src.deletingPathExtension().appendingPathExtension("stripped." + src.pathExtension)
+    try? FileManager.default.removeItem(at: copy)
+    try! FileManager.default.copyItem(at: src, to: copy)
+    print("outcome:", MetadataWriter.strip(copy), "output:", copy.path)
     exit(0)
 }
 
@@ -189,9 +211,15 @@ for (i, asset) in ordered.enumerated() {
     if i % 250 == 0 { console.status("Bibliotheek analyseren… \(i)/\(ordered.count)") }
     let id = asset.localIdentifier
     let dirs: [String]
-    if let d = albumDirsByAsset[id] { dirs = d; inAlbumCount += 1 } else { dirs = [""]; rootCount += 1 }
+    if let d = albumDirsByAsset[id] {
+        dirs = opts.cleanRoot ? d : [""] + d
+        inAlbumCount += 1
+    } else {
+        dirs = [""]
+        rootCount += 1
+    }
 
-    let originals = originalResources(of: asset)
+    let originals = originalResources(of: asset, includeLiveVideo: opts.includeLiveVideos)
     if originals.isEmpty { noOriginal += 1; continue }
 
     var resourceJobs: [ResourceJob] = []
@@ -225,7 +253,7 @@ console.log("""
   Albums:                  \(albums.count)
   Foto's in bibliotheek:   \(libraryCount)\(ordered.count > libraryCount ? " (+\(ordered.count - libraryCount) uit gedeelde albums)" : "")
     waarvan in album(s):   \(inAlbumCount)
-    waarvan zonder album:  \(rootCount)  → hoofdmap
+    waarvan zonder album:  \(rootCount)\(opts.cleanRoot ? "  → hoofdmap" : "")\(opts.cleanRoot ? "" : "\n  Hoofdmap:                alle \(ordered.count) foto's (--no-clean-root)")
   Bestanden totaal:        \(filesTotal)  (foto's in meerdere albums tellen per album)
   Al geëxporteerd:         \(alreadyDone) foto's
   Nog te doen:             \(jobs.count) foto's, \(filesPending) bestanden
@@ -264,7 +292,7 @@ if noOriginal > 0 { console.warn("  ⚠️  \(noOriginal) foto's zonder download
 if opts.dryRun {
     console.log("\nAlbumstructuur:")
     for a in albums { console.log("  \(a.dir)/  (\(albumCounts[a.dir] ?? 0))") }
-    console.log("  [hoofdmap]  (\(rootCount))")
+    console.log("  [hoofdmap]  (\(opts.cleanRoot ? rootCount : ordered.count))")
     console.log("\nProefdraai: er is niets geschreven.")
     exit(0)
 }
@@ -290,13 +318,13 @@ if jobs.isEmpty {
 }
 
 var extras: [String: PhotoFacts] = [:]
-if opts.writeMetadata && opts.photosMetadata {
+if opts.writeMetadata && !opts.stripMetadata && opts.photosMetadata {
     console.status("Titels, bijschriften en trefwoorden ophalen uit Foto's…")
     extras = fetchPhotosExtras(console: console)
     console.endStatus()
     if !extras.isEmpty { console.log("  \(extras.count) foto's hebben een titel, bijschrift of trefwoorden in Foto's.", .stats) }
 }
-if opts.writeMetadata && MetadataWriter.exiftoolPath == nil {
+if opts.writeMetadata && !opts.stripMetadata && MetadataWriter.exiftoolPath == nil {
     console.warn("  ℹ️  exiftool niet gevonden: metadata wordt via ImageIO toegevoegd (RAW-bestanden krijgen een .xmp).")
 }
 

@@ -11,6 +11,9 @@ struct Options {
     var destination: URL?
     var dryRun = false
     var includeVideos = false
+    var includeLiveVideos = false   // also the .mov of Live Photos
+    var cleanRoot = true            // photos in an album are not repeated in the root folder
+    var stripMetadata = false       // remove all metadata instead of completing it
     var includeShared = false
     var includeHidden = false
     var includeSmartAlbums = false
@@ -18,7 +21,7 @@ struct Options {
     var photosMetadata = true
     var writeMetadata = true
     var forceSidecar = false
-    var retries = 3
+    var retries = 16                // retries after the first attempt (0 = none)
     var stallTimeout: TimeInterval = 600
 }
 
@@ -142,7 +145,7 @@ func collectAlbums(_ o: Options) -> (albums: [AlbumInfo], folders: Int) {
 }
 
 /// The original file(s) of an asset. Never the Live Photo video (.pairedVideo) and never an edited render.
-func originalResources(of asset: PHAsset) -> [(resource: PHAssetResource, kind: String)] {
+func originalResources(of asset: PHAsset, includeLiveVideo: Bool) -> [(resource: PHAssetResource, kind: String)] {
     let rs = PHAssetResource.assetResources(for: asset)
     var out: [(PHAssetResource, String)] = []
     if asset.mediaType == .video {
@@ -155,6 +158,8 @@ func originalResources(of asset: PHAsset) -> [(resource: PHAssetResource, kind: 
         }
         // RAW+JPEG pairs: the second original
         if let r = rs.first(where: { $0.type == .alternatePhoto }) { out.append((r, "alt")) }
+        // Live Photo video (original, not an edited version); only on request
+        if includeLiveVideo, let r = rs.first(where: { $0.type == .pairedVideo }) { out.append((r, "live")) }
     }
     return out
 }
@@ -288,7 +293,16 @@ func exportResource(_ job: ResourceJob, asset: PHAsset, ctx: ExportContext) asyn
 
     // Add metadata that only lives in the Photos database (date/location edits, title, keywords, ...)
     var sidecar: Data?
-    if ctx.opts.writeMetadata && asset.mediaType == .image {
+    let isImage = [.photo, .fullSizePhoto, .alternatePhoto].contains(job.resource.type)
+    if ctx.opts.stripMetadata && isImage {
+        switch MetadataWriter.strip(tmp) {
+        case .stripped: break
+        case .raw:
+            ctx.console.warn("⚠️  Metadata niet verwijderd uit \(job.targets.first ?? job.resource.originalFilename): RAW-bestanden worden niet aangepast")
+        case .failed:
+            ctx.console.warn("⚠️  Metadata niet verwijderd uit \(job.targets.first ?? job.resource.originalFilename): formaat niet ondersteund")
+        }
+    } else if ctx.opts.writeMetadata && !ctx.opts.stripMetadata && isImage {
         var facts = ctx.extras[asset.localIdentifier] ?? PhotoFacts()
         facts.date = asset.creationDate
         facts.location = asset.location
@@ -343,13 +357,15 @@ func process(_ job: AssetJob, ctx: ExportContext) async {
                 break
             } catch {
                 let name = rj.targets.first ?? rj.resource.originalFilename
-                if attempt >= ctx.opts.retries || ctx.stop.isSet {
+                let attempts = ctx.opts.retries + 1
+                if attempt >= attempts || ctx.stop.isSet {
                     success = false
-                    ctx.console.error("❌ \(name): \(describe(error))  [id \(job.asset.localIdentifier), poging \(attempt)/\(ctx.opts.retries)]")
+                    ctx.console.error("❌ \(name): \(describe(error))  [id \(job.asset.localIdentifier), poging \(attempt)/\(attempts)]")
                     break
                 }
-                ctx.console.warn("↻  \(name): \(describe(error)) — nieuwe poging \(attempt + 1)/\(ctx.opts.retries)")
-                try? await Task.sleep(nanoseconds: UInt64(attempt) * 5_000_000_000)
+                ctx.console.warn("↻  \(name): \(describe(error)) — nieuwe poging \(attempt)/\(ctx.opts.retries)")
+                // pause 5 s, 10 s, 15 s, … up to 60 s
+                try? await Task.sleep(nanoseconds: UInt64(min(attempt * 5, 60)) * 1_000_000_000)
             }
         }
     }

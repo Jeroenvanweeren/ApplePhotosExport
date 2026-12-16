@@ -56,15 +56,15 @@ disk**, organised the way you organised it in Photos.
 |---|---|
 | **Full-resolution originals** | Exports the original file you imported, not an edited render and not a preview. |
 | **Original format** | HEIC stays HEIC, JPEG stays JPEG, RAW stays RAW, PNG stays PNG. Nothing is converted. |
-| **No Live Photo videos** | The `.mov` half of a Live Photo is never exported. You only get the still image. |
+| **No Live Photo videos** | By default the `.mov` half of a Live Photo is not exported; you get only the still image. Use `--include-live-videos` to export it next to the photo. |
 | **Album structure** | Folders and albums from the Photos sidebar become directories, e.g. `Travel/Italy 2024/`. |
 | **One copy per album** | A photo in three albums is written into all three album directories. |
-| **Clean root folder** | Only photos that are in **no** album go to the root of the export. Photos that are already in an album are not repeated there. |
+| **Clean root folder** | By default only photos that are in **no** album go to the root of the export; photos that are already in an album are not repeated there. Use `--no-clean-root` to put *every* photo in the root as well. |
 | **APFS clones** | On APFS volumes the extra album copies are clones, so they use no extra disk space. |
 | **iCloud download** | If an original is only in iCloud, it is downloaded automatically. |
-| **Metadata kept and completed** | All existing EXIF/GPS/XMP data and maker notes are kept. Information that exists only in Photos (adjusted date or location, title, caption, keywords, favourite) is added without loss. |
+| **Metadata kept and completed** | By default all existing EXIF/GPS/XMP data and maker notes are kept, and information that exists only in Photos (adjusted date or location, title, caption, keywords, favourite) is added without loss. Use `--strip-metadata` to remove all metadata instead. |
 | **Resumable** | Run the same command again: finished files are skipped. Half-written files are never left at their final name. |
-| **Retries** | Each file gets several attempts, and stalled iCloud downloads are detected. |
+| **Retries** | A failed file is retried up to 16 times by default, and stalled iCloud downloads are detected. Set 0–256 retries with `--retries`. |
 | **Progress bar** | Shows percentage, items, bytes, live download speed and ETA. |
 | **Dry run** | Shows the album tree, counts, disk space needed, free space and the amount to download from iCloud, without writing anything. |
 | **Log file** | Records errors, warnings, messages from macOS itself and statistics per run. Successful exports are not logged. |
@@ -153,14 +153,20 @@ Photos. That step launches Photos if it is not running.
 # Byte-identical originals: do not touch the files at all
 ./photos-export ~/Pictures/Photos-export --no-metadata
 
+# Remove all metadata (location, camera, dates, ...) from the exported photos
+./photos-export ~/Pictures/Photos-export --strip-metadata
+
+# Live Photos with their video, and every photo also in the root folder
+./photos-export ~/Pictures/Photos-export --include-live-videos --no-clean-root
+
 # Write the added metadata to .xmp sidecars instead of into the photos
 ./photos-export ~/Pictures/Photos-export --sidecar
 
 # Everything, including shared albums, hidden photos and smart albums
 ./photos-export ~/Pictures/Photos-export --include-videos --include-shared --include-hidden --include-smart-albums
 
-# Slow connection: wait up to 30 minutes for a stalled iCloud download, try 5 times
-./photos-export ~/Pictures/Photos-export --stall-timeout 1800 --retries 5
+# Slow connection: wait up to 30 minutes for a stalled iCloud download, retry up to 32 times
+./photos-export ~/Pictures/Photos-export --stall-timeout 1800 --retries 32
 ```
 
 ## Command-line options
@@ -170,14 +176,17 @@ Photos. That step launches Photos if it is not running.
 | `<destination>` | *(required)* | Folder to export to. It is created if it does not exist. Preferably use an empty folder on an APFS volume. `~` is expanded. |
 | `-n`, `--dry-run` | off | Show what would be exported, the album tree, disk space needed and the iCloud download size. Writes nothing, not even a log. |
 | `-j N`, `--jobs N` | `4` | Number of files downloaded and exported at the same time (1–16). A higher number can speed up iCloud downloads. |
-| `--include-videos` | off | Also export ordinary videos as their original files. Live Photo videos are never exported. |
+| `--include-videos` | off | Also export ordinary videos as their original files. |
+| `--include-live-videos` | off | Also export the video (`.mov`) of each Live Photo, as its original file, next to the photo (e.g. `IMG_1234.HEIC` + `IMG_1234.MOV`). By default only the still image is exported. |
+| `--no-clean-root` | off | Also put photos that are in one or more albums in the root folder, so the root folder holds *every* photo. By default the root folder only holds photos that are in no album. On APFS the extra copies are clones and take no extra space. |
 | `--include-shared` | off | Also export shared iCloud albums, into a `Gedeelde albums/` ("Shared albums") folder. Apple stores these in reduced resolution. |
 | `--include-hidden` | off | Also export photos from the Hidden album. |
 | `--include-smart-albums` | off | Also export smart albums as folders. By default they are skipped because they are saved searches, not albums. Their photos would otherwise disappear from the root folder. |
 | `--no-photos-metadata` | off | Do not fetch titles, captions and keywords from Photos. This skips the AppleScript step and its Automation permission prompt. |
 | `--no-metadata` | off | Add no metadata at all. Exported files are byte-identical to the originals. File dates are still set. |
+| `--strip-metadata` | off | Remove all metadata from exported photos: EXIF (dates, camera, settings), GPS, IPTC, XMP and maker notes. Only the orientation and the colour profile are kept, so photos still display correctly. The image itself is not re-encoded. RAW files and videos are left unchanged. Cannot be combined with `--no-metadata` or `--sidecar`. |
 | `--sidecar` | off | Always write added metadata to a `<file>.xmp` sidecar, never into the image. |
-| `--retries N` | `3` | Attempts per file before it is reported as failed (minimum 1). |
+| `--retries N` | `16` | Number of retries after a file fails, from `0` (no retries: one attempt only) to `256`. The pause between retries grows from 5 s up to at most 60 s. |
 | `--stall-timeout SEC` | `600` | Give up on a download that makes no progress for this many seconds (minimum 30). It is then retried. |
 | `-h`, `--help` | | Show the help text. |
 
@@ -185,7 +194,8 @@ Photos. That step launches Photos if it is not running.
 
 ```
 <destination>/
-├── IMG_0001.HEIC                 ← photos that are in no album
+├── IMG_0001.HEIC                 ← photos that are in no album (all photos with --no-clean-root)
+├── IMG_0001.MOV                  ← its Live Photo video (only with --include-live-videos)
 ├── IMG_0002.JPG
 ├── Family/                       ← a Photos folder
 │   ├── Birthdays/                ← an album inside that folder
@@ -238,6 +248,26 @@ value, or Photos has a different one, the tool adds it:
 
 Use `--no-metadata` if you want files that are byte-identical to the originals.
 
+### Removing metadata
+
+`--strip-metadata` does the opposite of completing: it removes **all** metadata from every exported
+photo. That includes dates, camera and lens data, GPS location, titles, keywords, ratings and Apple's
+maker notes.
+
+Two things are kept on purpose, because without them the photo would look different:
+- **Orientation:** without it, portrait photos would display sideways.
+- **Colour profile:** without it, colours would be wrong.
+
+The image data, including the HDR gain map, is not re-encoded. ImageIO does the stripping for JPEG,
+HEIC, HEIF, PNG and TIFF. Other image formats are stripped with exiftool, if it is installed.
+
+**Not stripped:**
+- **RAW files:** removing their metadata can make them unreadable.
+- **Videos:** these are left unchanged.
+
+When a photo could not be stripped, a warning is written to the log. The file system dates of
+exported files are still set to the date taken; they are not stored inside the file.
+
 ## Resuming, retries and errors
 
 - **Final names:** a file appears under its final name only once it is complete. Each copy is
@@ -246,8 +276,14 @@ Use `--no-metadata` if you want files that are byte-identical to the originals.
   run uses exactly the same file names.
 - **Leftovers:** remains of an interrupted run (temporary downloads and partial files) are cleaned up
   automatically.
-- **Retries:** a failed file is retried with an increasing pause, up to `--retries` attempts. After
-  that it is reported as failed, and the next run tries it again.
+- **Retries:** a failed file is retried up to `--retries` times (default 16). The pause between
+  retries grows from 5 s to at most 60 s. After the last retry the file is reported as failed, and
+  the next run tries it again. With `--retries 0` a file is tried once.
+- **Changing options on an existing export:** options that add files take effect on the next run,
+  for example `--include-live-videos`, `--no-clean-root` and `--include-videos`. Only the missing
+  files are added. Options that change file contents (`--strip-metadata`, `--no-metadata`) only
+  apply to files exported from then on. Files that are already there are not rewritten; export to a
+  new, empty folder if you want them applied to everything.
 - **Stalled downloads:** an iCloud download that makes no progress for `--stall-timeout` seconds
   counts as failed and is retried.
 
@@ -295,8 +331,8 @@ Successful exports are **not** logged. Every line has a time stamp:
   neither are rendered edited versions.
 - **People (face) names** are not exported, because they cannot be read through Apple's public API.
 - **Bursts:** only the key photo of a burst is exported, not every frame.
-- **Not exported by default:** smart albums, hidden photos, shared albums and videos (see the
-  options). Memories, Projects and Recently Deleted are never exported.
+- **Not exported by default:** smart albums, hidden photos, shared albums, videos and Live Photo
+  videos (see the options). Memories, Projects and Recently Deleted are never exported.
 - **Shared albums** contain reduced-resolution copies by Apple's design. With `--include-shared` you
   get those copies, not full originals.
 - **Videos** are exported as their original files, but no extra metadata is added to them.
@@ -345,11 +381,13 @@ Successful exports are **not** logged. Every line has a time stamp:
 2. **Destinations:** works out every photo's destination(s): all its albums, or the root folder if it
    is in none.
 3. **Original file:** picks the original resource of each photo (`.photo`, or `.alternatePhoto` for
-   the RAW of a RAW+JPEG pair). It skips `.pairedVideo` (Live Photo) and the rendered edit.
+   the RAW of a RAW+JPEG pair). It skips the rendered edit, and skips `.pairedVideo` (the Live Photo
+   video) unless `--include-live-videos` is given.
 4. **Download:** downloads the original with `PHAssetResourceManager.writeData(…)`, with network
    access allowed, so originals that are only in iCloud are fetched. Progress callbacks drive the
    speed and ETA display.
-5. **Metadata:** adds missing metadata to the downloaded file (exiftool, ImageIO or an XMP sidecar).
+5. **Metadata:** adds missing metadata to the downloaded file (exiftool, ImageIO or an XMP sidecar),
+   or removes it all with `--strip-metadata`.
 6. **Placing the copies:** copies the file to each destination with `copyfile(COPYFILE_CLONE)`. On
    APFS this makes a clone. Each copy is written under a temporary name and then renamed.
 

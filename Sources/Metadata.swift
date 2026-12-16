@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import CoreLocation
+import UniformTypeIdentifiers
 
 /// What Apple Photos knows about a picture (may differ from what is inside the file,
 /// e.g. after "Adjust Date & Time", "Adjust Location", or adding a title / keywords).
@@ -223,6 +224,52 @@ enum MetadataWriter {
         do { try p.run() } catch { return false }
         p.waitUntilExit()
         return p.terminationStatus == 0
+    }
+
+    // MARK: Strip
+
+    enum StripOutcome { case stripped, raw, failed }
+
+    /// Removes all metadata (EXIF, GPS, IPTC, XMP, maker notes) except orientation and the colour
+    /// profile, without re-encoding the image. HDR gain maps stay intact. RAW files are not touched.
+    static func strip(_ url: URL) -> StripOutcome {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let type = CGImageSourceGetType(src) else {
+            return .failed
+        }
+        if let ut = UTType(type as String), ut.conforms(to: .rawImage) { return .raw }
+        if imageIOEmbeddable.contains(type as String) {
+            let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] ?? [:]
+            let m = CGImageMetadataCreateMutable()
+            if let o = props[kCGImagePropertyOrientation] {
+                _ = CGImageMetadataSetValueMatchingImageProperty(m, kCGImagePropertyTIFFDictionary,
+                                                                 kCGImagePropertyTIFFOrientation, o as CFTypeRef)
+            }
+            let out = url.deletingLastPathComponent()
+                .appendingPathComponent(".meta-" + UUID().uuidString + "." + url.pathExtension)
+            if let dst = CGImageDestinationCreateWithURL(out as CFURL, type, 1, nil) {
+                let opts: [CFString: Any] = [kCGImageDestinationMetadata: m,
+                                             kCGImageDestinationMergeMetadata: false,
+                                             kCGImageMetadataShouldExcludeXMP: true,
+                                             kCGImageMetadataShouldExcludeGPS: true]
+                if CGImageDestinationCopyImageSource(dst, src, opts as CFDictionary, nil), rename(out.path, url.path) == 0 {
+                    return .stripped
+                }
+            }
+            unlink(out.path)
+        }
+        if let exiftool = exiftoolPath {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: exiftool)
+            p.arguments = ["-overwrite_original", "-q", "-q", "-all=", "-tagsfromfile", "@",
+                           "-Orientation", "-ICC_Profile", url.path]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            if (try? p.run()) != nil {
+                p.waitUntilExit()
+                if p.terminationStatus == 0 { return .stripped }
+            }
+        }
+        return .failed
     }
 
     // MARK: Helpers
