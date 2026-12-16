@@ -28,6 +28,7 @@ It is a native Swift program built on Apple's PhotoKit framework. It has no runt
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
+- [Releases and changelog](#releases-and-changelog)
 - [License](#license)
 
 ---
@@ -73,12 +74,46 @@ disk**, organised the way you organised it in Photos.
 ## Requirements
 
 - macOS 13 or later (developed and tested on macOS 26), Intel or Apple silicon.
-- The Xcode Command Line Tools, for `swiftc`: `xcode-select --install`.
+- Only to build from source: the Xcode Command Line Tools (`xcode-select --install`).
 - The **Terminal** app, or another terminal app that may access Photos. See
   [Limitations](#limitations-and-drawbacks).
 - Optional, recommended if you have RAW files: `brew install exiftool`.
 
 ## Installation
+
+### Download a release (recommended)
+
+1. Download `photos-export-<version>.zip` from the
+   [Releases page](https://github.com/Jeroenvanweeren/ApplePhotosExport/releases).
+2. Unzip it. The folder contains:
+   - `photos-export`, the tool, which runs on both Apple silicon and Intel Macs;
+   - `README.pdf` and `README.txt`, this documentation;
+   - `CHANGELOG.txt`, what changed in each version;
+   - `LICENSE.txt`.
+3. In Terminal, go to that folder and allow the tool to run.
+
+   The tool is not notarized by Apple, so macOS blocks it the first time. This command removes that
+   block:
+
+   ```bash
+   xattr -d com.apple.quarantine photos-export
+   ```
+
+   Alternatively, try to run it once, then choose *Allow Anyway* in
+   *System Settings › Privacy & Security* and run it again.
+4. Check that it works:
+
+   ```bash
+   ./photos-export --version
+   ```
+
+Optionally, copy it to a folder on your `PATH` so you can run it from anywhere:
+
+```bash
+cp photos-export /usr/local/bin/
+```
+
+### Build from source
 
 ```bash
 git clone https://github.com/Jeroenvanweeren/ApplePhotosExport.git
@@ -86,14 +121,12 @@ cd ApplePhotosExport
 ./build.sh
 ```
 
-This produces the `photos-export` binary in the repository folder. `build.sh` compiles the sources,
-embeds `Info.plist` (with the privacy descriptions macOS asks for) and signs the binary ad hoc.
+`build.sh` does three things:
+- it compiles the sources for this Mac;
+- it embeds `Info.plist`, which holds the privacy descriptions macOS asks for and the version;
+- it signs the binary ad hoc.
 
-If you like, copy the binary somewhere on your `PATH`:
-
-```bash
-cp photos-export /usr/local/bin/
-```
+`./build.sh --universal` builds a binary for both Apple silicon and Intel instead.
 
 ## Usage
 
@@ -405,6 +438,8 @@ Successful exports are **not** logged. Every line has a time stamp:
   `--no-metadata` if you need checksums that match the original.
 - **Stalled downloads:** a download that is given up after `--stall-timeout` is not cancelled inside
   Photos; it may finish in the background. Its temporary file is cleaned up on the next run.
+- **Not notarized:** the release binary is signed ad hoc, not with an Apple Developer ID, so macOS
+  blocks it the first time (see [Installation](#installation)).
 - **Destination folder:** use a dedicated folder. A file that already exists under an expected name
   is treated as already exported.
 
@@ -445,8 +480,57 @@ Sources/
   Metadata.swift   detecting and writing missing metadata (exiftool / ImageIO / XMP sidecar)
   Progress.swift   progress bar, speed and ETA
   Util.swift       console and log file, helpers
+  Version.swift    the version number
 Info.plist         privacy descriptions, embedded in the binary
-build.sh           compiles, embeds Info.plist and signs ad hoc
+build.sh           compiles (--universal: Apple silicon + Intel), embeds Info.plist, signs ad hoc
+scripts/
+  package.sh       builds the release zip (tool, README.pdf/.txt, CHANGELOG.txt, LICENSE.txt)
+  readme-style.html  layout of README.pdf
+.github/workflows/
+  release.yml      build pipeline: build, test, package, publish the release
+CHANGELOG.md       changes per version
+```
+
+## Releases and changelog
+
+Every push to `main` and every pull request goes through the build pipeline
+([`.github/workflows/release.yml`](.github/workflows/release.yml)) on a macOS runner. It:
+
+1. builds a universal binary;
+2. runs a smoke test (`--version`, `--help`, and a check that invalid options are refused);
+3. packages the zip.
+
+The zip can be downloaded from the workflow run as an artifact.
+
+**To publish a release:**
+1. Set the new version in `Sources/Version.swift`.
+2. Add a section for that version at the top of [`CHANGELOG.md`](CHANGELOG.md):
+   `## [1.1] - YYYY-MM-DD`, followed by the changes.
+3. Commit, then tag and push:
+
+   ```bash
+   git tag v1.1
+   git push origin main v1.1
+   ```
+
+The pipeline then checks that the tag matches the version and that `CHANGELOG.md` has an entry for
+it; **a release without a changelog entry is refused**. If both checks pass, it builds the zip and
+publishes it as a GitHub release, using that version's changelog section as the release notes. The
+zip contains:
+
+| File | Contents |
+|---|---|
+| `photos-export` | the tool, universal binary (Apple silicon + Intel), signed ad hoc |
+| `README.pdf` | this README as PDF |
+| `README.txt` | this README as plain text |
+| `CHANGELOG.txt` | the full changelog |
+| `LICENSE.txt` | the license |
+
+To build the zip locally, you need pandoc (`brew install pandoc`) and Google Chrome (for the PDF).
+Then run:
+
+```bash
+./scripts/package.sh
 ```
 
 ## License

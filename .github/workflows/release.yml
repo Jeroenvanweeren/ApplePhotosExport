@@ -1,0 +1,65 @@
+name: Build and release
+
+# Every push and pull request: build, test and package (the zip is kept as a workflow artifact).
+# Pushing a tag v<version> (e.g. v1.0): the same, and the zip is published as a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to create the release
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag, version and changelog
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -nE 's/.*toolVersion = "([^"]+)".*/\1/p' Sources/Version.swift)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Sources/Version.swift"
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no entry for version $version"
+            exit 1
+          fi
+
+      - name: Install pandoc
+        run: brew install pandoc
+
+      - name: Build universal binary
+        run: ./build.sh --universal
+
+      - name: Smoke test
+        run: |
+          lipo -archs photos-export
+          ./photos-export --version
+          ./photos-export --help > /dev/null
+          # invalid options must be refused with exit code 2
+          set +e; ./photos-export /tmp/x --retries 999 > /dev/null 2>&1; code=$?; set -e
+          [ "$code" -eq 2 ] || { echo "::error::expected exit code 2, got $code"; exit 1; }
+
+      - name: Package (zip with tool, README.pdf, README.txt, CHANGELOG.txt)
+        run: ./scripts/package.sh
+
+      - name: Upload zip as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: photos-export
+          path: dist/*.zip
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --title "photos-export ${GITHUB_REF_NAME#v}" \
+            --notes-file dist/RELEASE_NOTES.md

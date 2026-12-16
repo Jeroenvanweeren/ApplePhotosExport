@@ -7,6 +7,8 @@ import CoreLocation
 
 func printUsage() {
     print("""
+    photos-export \(toolVersion)
+
     Gebruik: photos-export <doelmap> [opties]
 
     Exporteert alle foto's uit Apple Foto's als origineel bestand (volle resolutie, eigen
@@ -51,6 +53,7 @@ func printUsage() {
     OVERIG
       -n, --dry-run               alleen tonen wat er zou gebeuren, niets schrijven
       -h, --help                  deze hulp
+      -V, --version               versie tonen
     """)
 }
 
@@ -92,6 +95,7 @@ func parseOptions() -> Options {
             guard let n = Double(value(a)), n >= 30 else { fail("--stall-timeout moet minstens 30 zijn") }
             o.stallTimeout = n
         case "-h", "--help": printUsage(); exit(0)
+        case "-V", "--version": print("photos-export \(toolVersion)"); exit(0)
         default:
             if a.hasPrefix("-") { fail("onbekende optie \(a)") }
             if o.destination != nil { fail("meer dan één doelmap opgegeven") }
@@ -160,7 +164,7 @@ if !opts.dryRun {
     console.fileOnly("""
 
     ════════════════════════════════════════════════════════════════════════
-    Export gestart
+    Export gestart (photos-export \(toolVersion))
     Commando: \(CommandLine.arguments.joined(separator: " "))
     """)
     console.captureSystemMessages()
