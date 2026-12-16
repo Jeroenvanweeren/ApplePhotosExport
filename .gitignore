@@ -1,0 +1,9 @@
+# Build output
+/photos-export
+_CodeSignature/
+
+# Personal launchers (contain local paths)
+*.command
+
+# macOS
+.DS_Store

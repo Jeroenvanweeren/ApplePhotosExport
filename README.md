@@ -1,0 +1,360 @@
+# ApplePhotosExport
+
+`photos-export` is a command-line tool for macOS. It exports a whole **Apple Photos library** to an
+ordinary folder on disk. It exports the **original files at full resolution**, keeps all their
+metadata, and recreates the **folder and album structure** from Photos as real directories.
+
+It is a native Swift program built on Apple's PhotoKit framework. It has no runtime dependencies;
+[exiftool](https://exiftool.org) is optional.
+
+> The tool's own messages (help text, progress, log) are in **Dutch**. This README is in English.
+
+---
+
+## Contents
+
+- [Why this tool?](#why-this-tool)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Command-line options](#command-line-options)
+- [Output layout](#output-layout)
+- [Metadata](#metadata)
+- [Resuming, retries and errors](#resuming-retries-and-errors)
+- [Log file](#log-file)
+- [Exit codes](#exit-codes)
+- [Limitations and drawbacks](#limitations-and-drawbacks)
+- [Troubleshooting](#troubleshooting)
+- [How it works](#how-it-works)
+- [Project structure](#project-structure)
+
+---
+
+## Why this tool?
+
+Photos' own *File › Export* has several shortcomings for archiving a whole library:
+
+- It flattens everything into one folder, or exports one album at a time.
+- It does not recreate your album and folder hierarchy.
+- It cannot resume a large export that was interrupted.
+- It is awkward when most originals live only in iCloud ("Optimize Mac Storage").
+
+`photos-export` is built for one job: **a complete, browsable, resumable copy of your library on
+disk**, organised the way you organised it in Photos.
+
+## Features
+
+| | |
+|---|---|
+| **Full-resolution originals** | Exports the original file you imported, not an edited render and not a preview. |
+| **Original format** | HEIC stays HEIC, JPEG stays JPEG, RAW stays RAW, PNG stays PNG. Nothing is converted. |
+| **No Live Photo videos** | The `.mov` half of a Live Photo is never exported. You only get the still image. |
+| **Album structure** | Folders and albums from the Photos sidebar become directories, e.g. `Travel/Italy 2024/`. |
+| **One copy per album** | A photo in three albums is written into all three album directories. |
+| **Clean root folder** | Only photos that are in **no** album go to the root of the export. Photos that are already in an album are not repeated there. |
+| **APFS clones** | On APFS volumes the extra album copies are clones, so they use no extra disk space. |
+| **iCloud download** | If an original is only in iCloud, it is downloaded automatically. |
+| **Metadata kept and completed** | All existing EXIF/GPS/XMP data and maker notes are kept. Information that exists only in Photos (adjusted date or location, title, caption, keywords, favourite) is added without loss. |
+| **Resumable** | Run the same command again: finished files are skipped. Half-written files are never left at their final name. |
+| **Retries** | Each file gets several attempts, and stalled iCloud downloads are detected. |
+| **Progress bar** | Shows percentage, items, bytes, live download speed and ETA. |
+| **Dry run** | Shows the album tree, counts, disk space needed, free space and the amount to download from iCloud, without writing anything. |
+| **Log file** | Records errors, warnings, messages from macOS itself and statistics per run. Successful exports are not logged. |
+| **Stays awake** | Prevents idle sleep while it runs. |
+
+## Requirements
+
+- macOS 13 or later (developed and tested on macOS 26), Intel or Apple silicon.
+- The Xcode Command Line Tools, for `swiftc`: `xcode-select --install`.
+- The **Terminal** app, or another terminal app that may access Photos. See
+  [Limitations](#limitations-and-drawbacks).
+- Optional, recommended if you have RAW files: `brew install exiftool`.
+
+## Installation
+
+```bash
+git clone https://github.com/<your-account>/ApplePhotosExport.git
+cd ApplePhotosExport
+./build.sh
+```
+
+This produces the `photos-export` binary in the repository folder. `build.sh` compiles the sources,
+embeds `Info.plist` (with the privacy descriptions macOS asks for) and signs the binary ad hoc.
+
+If you like, copy the binary somewhere on your `PATH`:
+
+```bash
+cp photos-export /usr/local/bin/
+```
+
+## Usage
+
+```
+photos-export <destination> [options]
+```
+
+**1. Do a dry run first.** It reads the library and writes nothing:
+
+```bash
+./photos-export ~/Pictures/Photos-export --dry-run
+```
+
+The dry run prints a summary like this:
+
+```
+  Mappen in Foto's:        4          (folders)
+  Albums:                  57
+  Foto's in bibliotheek:   23410      (photos in library)
+    waarvan in album(s):   8120       (in one or more albums)
+    waarvan zonder album:  15290  → hoofdmap   (in no album → root folder)
+  Bestanden totaal:        26988      (files, counting album copies)
+  Al geëxporteerd:         0          (already exported)
+  Nog te doen:             23410 foto's, 26988 bestanden
+
+  Opslag (schijf "Macintosh HD")
+    Benodigde schijfruimte:   212.4 GB  (disk space needed)
+    Vrij op schijf:           340.1 GB  ✓ genoeg
+    Te downloaden uit iCloud: 180.2 GB  (21034 originals only in iCloud)
+    Al op deze Mac:           32.2 GB   (already on this Mac)
+```
+
+After that it lists the full album tree with the number of photos in each album.
+
+**2. Run the export:**
+
+```bash
+./photos-export ~/Pictures/Photos-export
+```
+
+The first time, macOS asks whether Terminal may access your photos. Click **Allow**. If titles,
+captions and keywords are fetched (the default), macOS also asks whether Terminal may control
+Photos. That step launches Photos if it is not running.
+
+**3. Stop and resume whenever you like:**
+
+- **Ctrl-C** once: stop after the downloads that are running now.
+- **Ctrl-C** twice: stop immediately.
+- To continue, run the **same command** again.
+
+### Examples
+
+```bash
+# Photos and ordinary videos, 8 downloads at a time
+./photos-export /Volumes/Archive/Photos --include-videos --jobs 8
+
+# Byte-identical originals: do not touch the files at all
+./photos-export ~/Pictures/Photos-export --no-metadata
+
+# Write the added metadata to .xmp sidecars instead of into the photos
+./photos-export ~/Pictures/Photos-export --sidecar
+
+# Everything, including shared albums, hidden photos and smart albums
+./photos-export ~/Pictures/Photos-export --include-videos --include-shared --include-hidden --include-smart-albums
+
+# Slow connection: wait up to 30 minutes for a stalled iCloud download, try 5 times
+./photos-export ~/Pictures/Photos-export --stall-timeout 1800 --retries 5
+```
+
+## Command-line options
+
+| Option | Default | Description |
+|---|---|---|
+| `<destination>` | *(required)* | Folder to export to. It is created if it does not exist. Preferably use an empty folder on an APFS volume. `~` is expanded. |
+| `-n`, `--dry-run` | off | Show what would be exported, the album tree, disk space needed and the iCloud download size. Writes nothing, not even a log. |
+| `-j N`, `--jobs N` | `4` | Number of files downloaded and exported at the same time (1–16). A higher number can speed up iCloud downloads. |
+| `--include-videos` | off | Also export ordinary videos as their original files. Live Photo videos are never exported. |
+| `--include-shared` | off | Also export shared iCloud albums, into a `Gedeelde albums/` ("Shared albums") folder. Apple stores these in reduced resolution. |
+| `--include-hidden` | off | Also export photos from the Hidden album. |
+| `--include-smart-albums` | off | Also export smart albums as folders. By default they are skipped because they are saved searches, not albums. Their photos would otherwise disappear from the root folder. |
+| `--no-photos-metadata` | off | Do not fetch titles, captions and keywords from Photos. This skips the AppleScript step and its Automation permission prompt. |
+| `--no-metadata` | off | Add no metadata at all. Exported files are byte-identical to the originals. File dates are still set. |
+| `--sidecar` | off | Always write added metadata to a `<file>.xmp` sidecar, never into the image. |
+| `--retries N` | `3` | Attempts per file before it is reported as failed (minimum 1). |
+| `--stall-timeout SEC` | `600` | Give up on a download that makes no progress for this many seconds (minimum 30). It is then retried. |
+| `-h`, `--help` | | Show the help text. |
+
+## Output layout
+
+```
+<destination>/
+├── IMG_0001.HEIC                 ← photos that are in no album
+├── IMG_0002.JPG
+├── Family/                       ← a Photos folder
+│   ├── Birthdays/                ← an album inside that folder
+│   │   ├── IMG_0420.HEIC
+│   │   └── IMG_0420 (2).HEIC     ← same file name, different photo
+│   └── Holidays/
+│       └── IMG_0420.HEIC         ← same photo, also in this album (APFS clone)
+├── Gedeelde albums/              ← only with --include-shared
+└── .photos-export/               ← state; keep it to be able to resume
+    ├── names.json                ← which photo got which file name
+    ├── export.log                ← errors, warnings and statistics per run
+    └── tmp/                      ← temporary downloads (removed when done)
+```
+
+**Naming rules:**
+- Files keep their original file name from Photos.
+- Two different photos with the same name in one folder get ` (2)`, ` (3)`, … added.
+- Album and folder names are made safe for the file system: `/` and `:` become `-`, and a leading
+  `.` becomes `_`.
+- Albums with the same name in one folder get ` (2)` added.
+- **RAW+JPEG pairs:** both originals are exported side by side.
+- **File dates:** the creation and modification dates of each file are set to the date the photo
+  was taken.
+
+## Metadata
+
+The exported file **is** the original, so all embedded metadata is kept: EXIF, GPS, IPTC, XMP, Apple
+maker notes, the HDR gain map and depth data.
+
+Some information exists only in the Photos database, not in the file. When the file lacks such a
+value, or Photos has a different one, the tool adds it:
+
+| From Photos | Written as |
+|---|---|
+| Date taken (missing in the file, or changed with *Adjust Date & Time*) | `EXIF:DateTimeOriginal` and `OffsetTimeOriginal` |
+| Location (missing in the file, or changed with *Adjust Location*) | `GPSLatitude/Longitude` (and altitude) |
+| Title | `XMP-dc:Title` and `IPTC:ObjectName` |
+| Caption | `XMP-dc:Description`, `IPTC:Caption-Abstract` and `EXIF:ImageDescription` |
+| Keywords | `XMP-dc:Subject` and `IPTC:Keywords` (added to any keywords already in the file) |
+| Favourite | `XMP:Rating = 5` (only if the file has no rating yet) |
+
+**How it is written:**
+1. With **exiftool** installed: exiftool writes it into the file. This works for JPEG, HEIC, PNG,
+   TIFF and most RAW formats.
+2. Without exiftool: macOS ImageIO writes it into JPEG, HEIC, HEIF, PNG and TIFF files. The image
+   data is not re-encoded; this was tested to give identical pixels with the HDR gain map and maker
+   notes intact.
+3. Otherwise (for example RAW without exiftool), or with `--sidecar`: an XMP sidecar named
+   `<file name>.<ext>.xmp`.
+
+Use `--no-metadata` if you want files that are byte-identical to the originals.
+
+## Resuming, retries and errors
+
+- **Final names:** a file appears under its final name only once it is complete. Each copy is
+  written as `*.photosexport-partial` first and then renamed in one step.
+- **Skipping:** at start-up, files that already exist are skipped. `names.json` makes sure a resumed
+  run uses exactly the same file names.
+- **Leftovers:** remains of an interrupted run (temporary downloads and partial files) are cleaned up
+  automatically.
+- **Retries:** a failed file is retried with an increasing pause, up to `--retries` attempts. After
+  that it is reported as failed, and the next run tries it again.
+- **Stalled downloads:** an iCloud download that makes no progress for `--stall-timeout` seconds
+  counts as failed and is retried.
+
+## Log file
+
+Each export (not a dry run) adds to `<destination>/.photos-export/export.log`:
+
+- a header with the start time and the exact command;
+- the statistics, including the storage and iCloud estimate;
+- **`FOUT`** (error): a file that failed after all attempts, with the reason and the Photos ID;
+- **`WAARSCHUWING`** (warning): retries, metadata that could not be added, low disk space, Ctrl-C,
+  and **messages printed by macOS itself** (marked `macOS:`);
+- the summary, with the number of warnings and errors.
+
+Successful exports are **not** logged. Every line has a time stamp:
+
+```
+2026-12-16 08:27:53  WAARSCHUWING ↻  Trips/IMG_0157.MOV: download staat al 600 s stil — nieuwe poging 2/3
+2026-12-16 08:41:12  FOUT         ❌ Trips/IMG_0157.MOV: download staat al 600 s stil  [id C5B9…/L0/001, poging 3/3]
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Everything was exported, or there was nothing left to do. |
+| `1` | One or more files failed, there is no Photos access, or the destination cannot be written to. |
+| `2` | Invalid command line. |
+| `130` | Stopped immediately with a second Ctrl-C. |
+
+## Limitations and drawbacks
+
+**Running it**
+- **It must run from Terminal**, or another terminal app that may access Photos. macOS charges
+  photo access to the app that *started* the tool. If that app has no Photos privacy description
+  (some IDEs, AI assistants or automation tools), macOS kills the tool immediately ("abort", with a
+  TCC crash report).
+- Fetching titles, captions and keywords goes through AppleScript (JavaScript for Automation). It
+  launches Photos, needs Automation permission and can take a while on very large libraries. Turn it
+  off with `--no-photos-metadata`.
+- The tool's messages are in Dutch.
+
+**What is exported**
+- **Originals only.** Edits made in Photos (crops, filters, adjustments) are *not* exported, and
+  neither are rendered edited versions.
+- **People (face) names** are not exported, because they cannot be read through Apple's public API.
+- **Bursts:** only the key photo of a burst is exported, not every frame.
+- **Not exported by default:** smart albums, hidden photos, shared albums and videos (see the
+  options). Memories, Projects and Recently Deleted are never exported.
+- **Shared albums** contain reduced-resolution copies by Apple's design. With `--include-shared` you
+  get those copies, not full originals.
+- **Videos** are exported as their original files, but no extra metadata is added to them.
+
+**It is a one-way export, not a sync**
+- If you rename an album in Photos, the next run creates a new folder; the old folder stays.
+- Photos you delete in Photos are not removed from the export.
+- Photos you remove from an album stay in that album's folder.
+
+**Disk space**
+- **Non-APFS volumes** (exFAT, HFS+, network shares) cannot use clones, so every album copy uses
+  full disk space. The dry run takes this into account.
+- **Your library disk** needs free space too: Photos may keep downloaded originals in the library for
+  a while.
+
+**Technical**
+- **Undocumented PhotoKit properties:** file sizes (`fileSize`) and local availability
+  (`isLocallyAvailable`) are read from properties that Apple does not officially document. They work
+  on current macOS versions but could change. If local availability cannot be read, the dry run shows
+  "unknown" instead of a wrong number.
+- **Dates:** when a file has no time-zone offset, a difference of a whole number of quarter-hours (up
+  to 14 hours) between the file and Photos is treated as a time-zone difference, not as a changed
+  date. A date that was moved in Photos by exactly such an amount is therefore not rewritten.
+- **Metadata changes the file:** adding metadata changes the bytes of the file (losslessly). Use
+  `--no-metadata` if you need checksums that match the original.
+- **Stalled downloads:** a download that is given up after `--stall-timeout` is not cancelled inside
+  Photos; it may finish in the background. Its temporary file is cleaned up on the next run.
+- **Destination folder:** use a dedicated folder. A file that already exists under an expected name
+  is treated as already exported.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `zsh: abort` right after start | You started it from an app without Photos permission. Run it in **Terminal**. |
+| "Geen toegang tot de fotobibliotheek" (no access to the photo library) | Open *System Settings › Privacy & Security › Photos* and allow your terminal app. |
+| "Titels/bijschriften/trefwoorden niet opgehaald" (titles, captions and keywords not fetched) | Allow *System Settings › Privacy & Security › Automation › Photos* for your terminal, or use `--no-photos-metadata`. |
+| Downloads stall or fail | Check that iCloud Photos is signed in and syncing (open Photos). Run again, or use `--stall-timeout 1800`. |
+| Only JPEG, no HEIC | The tool never converts. Check in Photos (⌘I) which format the original has. Photos imported through Windows, Google Photos or iCloud.com, or taken with the camera set to "Most Compatible", are JPEG in Photos too. |
+| Too little space | Export to a larger APFS volume. The dry run shows how much is needed. |
+
+## How it works
+
+1. **Albums:** reads the folder and album tree with
+   `PHCollectionList.fetchTopLevelUserCollections`.
+2. **Destinations:** works out every photo's destination(s): all its albums, or the root folder if it
+   is in none.
+3. **Original file:** picks the original resource of each photo (`.photo`, or `.alternatePhoto` for
+   the RAW of a RAW+JPEG pair). It skips `.pairedVideo` (Live Photo) and the rendered edit.
+4. **Download:** downloads the original with `PHAssetResourceManager.writeData(…)`, with network
+   access allowed, so originals that are only in iCloud are fetched. Progress callbacks drive the
+   speed and ETA display.
+5. **Metadata:** adds missing metadata to the downloaded file (exiftool, ImageIO or an XMP sidecar).
+6. **Placing the copies:** copies the file to each destination with `copyfile(COPYFILE_CLONE)`. On
+   APFS this makes a clone. Each copy is written under a temporary name and then renamed.
+
+## Project structure
+
+```
+Sources/
+  main.swift       command line, planning, dry-run report, export loop, summary
+  Export.swift     album walk, resource selection, iCloud download, copying, retries
+  Metadata.swift   detecting and writing missing metadata (exiftool / ImageIO / XMP sidecar)
+  Progress.swift   progress bar, speed and ETA
+  Util.swift       console and log file, helpers
+Info.plist         privacy descriptions, embedded in the binary
+build.sh           compiles, embeds Info.plist and signs ad hoc
+```
