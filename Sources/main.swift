@@ -11,29 +11,46 @@ func printUsage() {
 
     Exporteert alle foto's uit Apple Foto's als origineel bestand (volle resolutie, eigen
     formaat zoals HEIC/JPEG/RAW) en bouwt de map- en albumstructuur van Foto's na.
-    Foto's die in geen enkel album staan komen in de hoofdmap. Onderbroken? Start
-    hetzelfde commando opnieuw: wat klaar is wordt overgeslagen.
+    Onderbroken? Start hetzelfde commando opnieuw: wat klaar is wordt overgeslagen.
 
-    Standaard: geen Live Photo-video's, schone hoofdmap, metadata behouden en aangevuld,
-    16 nieuwe pogingen per bestand.
+    Zonder opties krijg je:
+      - alleen foto's, Live Photos als foto (zonder .mov)
+      - in de hoofdmap alleen foto's die in geen enkel album staan
+      - metadata behouden en aangevuld vanuit Foto's
+      - 4 downloads tegelijk, tot 16 nieuwe pogingen per bestand
 
-    Opties:
-      -n, --dry-run             Alleen tonen wat er geëxporteerd zou worden
-      -j, --jobs N              Aantal gelijktijdige downloads (standaard 4, max 16)
-          --include-videos      Ook gewone video's exporteren
-          --include-live-videos Ook de .mov-video van Live Photos exporteren (naast de foto)
-          --no-clean-root       Foto's die in albums staan óók in de hoofdmap zetten
-          --include-shared      Ook gedeelde albums exporteren (map "Gedeelde albums")
-          --include-hidden      Ook verborgen foto's exporteren
-          --include-smart-albums  Slimme albums ook als map exporteren
-          --no-photos-metadata  Titels/bijschriften/trefwoorden niet uit Foto's ophalen
-          --no-metadata         Niets aan bestanden toevoegen (byte-voor-byte origineel)
-          --strip-metadata      Alle metadata uit foto's verwijderen (behalve oriëntatie
-                                en kleurprofiel; beeld blijft ongewijzigd)
-          --sidecar             Toegevoegde metadata altijd in .xmp-bestand, nooit in de foto
-          --retries N           Nieuwe pogingen na een fout, 0 (uit) t/m 256 (standaard 16)
-          --stall-timeout SEC   Download afbreken na zoveel seconden stilstand (standaard 600)
-      -h, --help                Deze hulp
+    WAT EXPORTEREN                (standaard → met de optie)
+      --include-videos            alleen foto's          → ook video's
+      --include-live-videos       Live Photo zonder .mov → met .mov ernaast
+      --include-hidden            verborgen overslaan    → ook verborgen foto's
+      --include-shared            gedeelde albums overslaan → ook, in map "Gedeelde albums"
+                                                              (door Apple verkleind)
+      --include-smart-albums      slimme albums overslaan → ook als map
+
+    HOOFDMAP                      (standaard → met de optie)
+      --no-clean-root             alleen foto's zonder album → alle foto's
+
+    METADATA                      kies er één; zonder optie geldt de standaard
+      (standaard)                 behouden en aangevuld (datum, locatie, titel,
+                                  bijschrift, trefwoorden, favoriet)
+      --no-metadata               behouden zoals het is; niets toegevoegd
+      --strip-metadata            alles verwijderen, behalve oriëntatie en kleurprofiel
+                                  (RAW en video blijven ongewijzigd)
+
+      Alleen bij de standaard:    (standaard → met de optie)
+      --sidecar                   aanvulling in de foto  → in apart .xmp-bestand
+      --no-photos-metadata        titels/bijschriften/trefwoorden uit Foto's → niet ophalen
+
+    DOWNLOADS EN POGINGEN         standaard   toegestaan
+      -j, --jobs N                4           1–16     gelijktijdige downloads
+      --retries N                 16          0–256    nieuwe pogingen na een fout
+                                                       (0 = maar één poging)
+      --stall-timeout SEC         600         ≥ 30     seconden zonder voortgang
+                                                       voordat een download opnieuw begint
+
+    OVERIG
+      -n, --dry-run               alleen tonen wat er zou gebeuren, niets schrijven
+      -h, --help                  deze hulp
     """)
 }
 
