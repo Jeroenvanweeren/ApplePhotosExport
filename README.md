@@ -171,27 +171,69 @@ Photos. That step launches Photos if it is not running.
 
 ## Command-line options
 
-For on/off options, **Default** describes what happens when you leave the option out. For options
-that take a value, it gives the value that is used.
+```
+photos-export <destination> [options]
+```
 
-| Option | Default | Description |
+`<destination>` is the folder to export to. It is required and is created if it does not exist; use
+an empty folder, preferably on an APFS volume. **All options are optional.**
+
+**Without any options you get:**
+- photos only;
+- Live Photos as still images (no `.mov`);
+- photos that are in no album in the root folder, and every album as a folder;
+- metadata kept and completed from Photos;
+- 4 downloads at a time and up to 16 retries per file.
+
+The options below change that. They are grouped by topic.
+
+### What to export
+
+| Option | Without the option (default) | With the option |
 |---|---|---|
-| `<destination>` | *(required)* | Folder to export to. It is created if it does not exist. Preferably use an empty folder on an APFS volume. `~` is expanded. |
-| `-n`, `--dry-run` | Real export | Show what would be exported, the album tree, disk space needed and the iCloud download size. Writes nothing, not even a log. |
-| `-j N`, `--jobs N` | `4` | Number of files downloaded and exported at the same time (1–16). A higher number can speed up iCloud downloads. |
-| `--include-videos` | Photos only, no videos | Also export ordinary videos as their original files. |
-| `--include-live-videos` | Live Photos: still image only, no `.mov` | Also export the video (`.mov`) of each Live Photo, as its original file, next to the photo (e.g. `IMG_1234.HEIC` + `IMG_1234.MOV`). |
-| `--no-clean-root` | Clean root: only photos that are in no album | Also put photos that are in one or more albums in the root folder, so the root folder holds *every* photo. On APFS the extra copies are clones and take no extra space. |
-| `--include-shared` | Shared albums skipped | Also export shared iCloud albums, into a `Gedeelde albums/` ("Shared albums") folder. Apple stores these in reduced resolution. |
-| `--include-hidden` | Hidden photos skipped | Also export photos from the Hidden album. |
-| `--include-smart-albums` | Smart albums skipped | Also export smart albums as folders. They are skipped by default because they are saved searches, not albums; their photos would otherwise disappear from the root folder. |
-| `--no-photos-metadata` | Titles, captions and keywords are fetched from Photos | Do not fetch titles, captions and keywords from Photos. This skips the AppleScript step and its Automation permission prompt. |
-| `--no-metadata` | Metadata kept and completed | Add no metadata at all. Exported files are byte-identical to the originals. File dates are still set. |
-| `--strip-metadata` | Metadata kept and completed | Remove all metadata from exported photos: EXIF (dates, camera, settings), GPS, IPTC, XMP and maker notes. Only the orientation and the colour profile are kept, so photos still display correctly. The image itself is not re-encoded. RAW files and videos are left unchanged. Cannot be combined with `--no-metadata` or `--sidecar`. |
-| `--sidecar` | Added metadata goes into the file; `.xmp` only when that is impossible | Always write added metadata to a `<file>.xmp` sidecar, never into the image. |
-| `--retries N` | `16` | Number of retries after a file fails, from `0` (no retries: one attempt only) to `256`. The pause between retries grows from 5 s up to at most 60 s. |
-| `--stall-timeout SEC` | `600` (10 minutes) | Give up on a download that makes no progress for this many seconds (minimum 30). It is then retried. |
-| `-h`, `--help` | — | Show the help text. |
+| `--include-videos` | Photos only | Photos **and** videos |
+| `--include-live-videos` | Live Photo: still image only | Live Photo: still image **plus** its video, side by side (`IMG_1234.HEIC` + `IMG_1234.MOV`) |
+| `--include-hidden` | Hidden photos are skipped | Hidden photos are exported too |
+| `--include-shared` | Shared albums are skipped | Shared albums are exported to the folder `Gedeelde albums/`. Apple stores these in reduced resolution. |
+| `--include-smart-albums` | Smart albums are skipped | Smart albums are exported as folders too |
+
+### Root folder
+
+| Option | Without the option (default) | With the option |
+|---|---|---|
+| `--no-clean-root` | The root folder holds only photos that are in **no** album | The root folder holds **every** photo. Photos that are in albums are then in their album folder *and* in the root. On APFS the extra copies take no extra space. |
+
+### Metadata
+
+Choose **one** of these three. Without an option, the first one applies.
+
+| Option | What happens to the metadata in the exported photos |
+|---|---|
+| *(none)* — default | **Kept and completed.** Everything in the original is kept. What Photos knows but the file lacks is added: date, location, title, caption, keywords and favourite. |
+| `--no-metadata` | **Kept as is.** Nothing is added; the files are byte-identical to the originals. |
+| `--strip-metadata` | **Removed.** Dates, camera data, GPS, titles, keywords and the rest are removed. Orientation and colour profile are kept, so photos still display correctly. RAW files and videos are left unchanged. |
+
+Two extra options apply only to the default ("kept and completed"):
+
+| Option | Without the option (default) | With the option |
+|---|---|---|
+| `--sidecar` | Added metadata is written into the photo itself. A separate `.xmp` file is used only for formats where that is not possible. | Added metadata always goes into a separate `.xmp` file next to the photo. The photo itself is not changed. |
+| `--no-photos-metadata` | Titles, captions and keywords are read from Photos. macOS asks for Automation permission, and Photos is opened. | They are not read. Date, location and favourite are still completed. |
+
+### Downloads and retries
+
+| Option | Default | Allowed values | What it sets |
+|---|---|---|---|
+| `-j N`, `--jobs N` | `4` | 1–16 | How many files are downloaded at the same time. More can be faster with iCloud. |
+| `--retries N` | `16` | 0–256 | How many times a failed file is retried. `0` means one attempt only. The pause between retries grows from 5 s to at most 60 s. |
+| `--stall-timeout SEC` | `600` (10 min) | 30 or more | After how many seconds without progress a download is abandoned and retried. |
+
+### Other
+
+| Option | What it does |
+|---|---|
+| `-n`, `--dry-run` | Shows what would be exported: the album tree, the numbers, the disk space needed and how much must come from iCloud. Writes nothing, not even a log. |
+| `-h`, `--help` | Shows the help text. |
 
 ## Output layout
 
