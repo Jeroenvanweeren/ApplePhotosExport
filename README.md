@@ -28,6 +28,7 @@ It is a native Swift program built on Apple's PhotoKit framework. It has no runt
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
+- [License](#license)
 
 ---
 
@@ -74,7 +75,7 @@ disk**, organised the way you organised it in Photos.
 ## Installation
 
 ```bash
-git clone https://github.com/<your-account>/ApplePhotosExport.git
+git clone https://github.com/Jeroenvanweeren/ApplePhotosExport.git
 cd ApplePhotosExport
 ./build.sh
 ```
@@ -358,3 +359,7 @@ Sources/
 Info.plist         privacy descriptions, embedded in the binary
 build.sh           compiles, embeds Info.plist and signs ad hoc
 ```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
