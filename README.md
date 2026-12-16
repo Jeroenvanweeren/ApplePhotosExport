@@ -34,12 +34,18 @@ It is a native Swift program built on Apple's PhotoKit framework. It has no runt
 
 ## Why this tool?
 
-Photos' own *File › Export* has several shortcomings for archiving a whole library:
+Compared with *File › Export* in the Photos app:
 
-- It flattens everything into one folder, or exports one album at a time.
-- It does not recreate your album and folder hierarchy.
-- It cannot resume a large export that was interrupted.
-- It is awkward when most originals live only in iCloud ("Optimize Mac Storage").
+- **Album structure.** The Photos app exports everything into one flat folder, or one album at a
+  time. `photos-export` recreates your full folder and album hierarchy as directories in one run.
+- **Root folder.** The Photos app has no way to export only the photos that are in no album.
+  `photos-export` puts exactly those in the root folder, so photos are not duplicated there.
+- **Resuming.** The Photos app starts over if a large export is interrupted. `photos-export`
+  continues where it stopped and skips files that are already done.
+- **iCloud.** With "Optimize Mac Storage", the Photos app has to download every original during the
+  export, with no progress or speed per file and no retry when a download hangs. `photos-export`
+  downloads originals in parallel, shows speed and ETA, retries stalled downloads and logs what
+  failed.
 
 `photos-export` is built for one job: **a complete, browsable, resumable copy of your library on
 disk**, organised the way you organised it in Photos.
