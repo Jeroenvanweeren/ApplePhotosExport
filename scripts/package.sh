@@ -38,8 +38,9 @@ cp photos-export "$OUT/"
 cp LICENSE "$OUT/LICENSE.txt"
 
 # Plain-text versions
-pandoc README.md    -f gfm -t plain --columns=100 -o "$OUT/README.txt"
-pandoc CHANGELOG.md -f gfm -t plain --columns=100 -o "$OUT/CHANGELOG.txt"
+# (no "simple" tables: those ignore --columns; multiline tables wrap within 100 characters)
+pandoc README.md    -f gfm -t plain-simple_tables-pipe_tables --columns=100 -o "$OUT/README.txt"
+pandoc CHANGELOG.md -f gfm -t plain-simple_tables-pipe_tables --columns=100 -o "$OUT/CHANGELOG.txt"
 
 # PDF: Markdown -> HTML (pandoc) -> PDF (headless Chrome)
 pandoc README.md -f gfm -t html5 --standalone \

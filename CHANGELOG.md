@@ -4,6 +4,12 @@ All notable changes to `photos-export` are listed here, newest first.
 Every release must have an entry here: the release pipeline will not publish a version that is
 missing from this file. The format follows [Keep a Changelog](https://keepachangelog.com).
 
+## [Unreleased]
+
+### Fixed
+- README.pdf: option names in the tables no longer break in the middle of a word.
+- README.txt: tables now wrap within 100 characters instead of running to very long lines.
+
 ## [1.0] - 2026-12-16
 
 First release.
